@@ -6,6 +6,7 @@ from langchain.agents import create_agent
 from langchain_community.retrievers import WikipediaRetriever
 from langchain.messages import HumanMessage, AIMessage
 from langchain.tools import  tool
+from langchain_groq import ChatGroq
 
 wikipedia = WikipediaRetriever()
 
@@ -15,7 +16,13 @@ wikipedia = WikipediaRetriever()
 
 load_dotenv()  
 
-MODEL = "google_genai:gemini-2.5-flash-lite"
+# MODEL = "google_genai:gemini-2.5-flash-lite"
+
+llm = ChatGroq(
+    model="llama-3.3-70b-versatile",
+    temperature=0,
+)
+
 
 wikipedia  = WikipediaRetriever()
 
@@ -33,7 +40,7 @@ def wiki_tool(query :str):
 
 
 sked_agent = create_agent(
-    model= MODEL,
+    model= llm,
     tools=[wiki_tool],
     system_prompt="""
                     You are a resume evaluation assistant focused on skills and education matching.
@@ -55,7 +62,7 @@ sked_agent = create_agent(
 
 
 wexp_agent = create_agent(
-    model="google_genai:gemini-2.5-flash-lite",
+    model=llm,
     tools=[search],
     system_prompt="""
     You are a resume evaluation assistant focused on work experience matching.
@@ -79,7 +86,7 @@ wexp_agent = create_agent(
 
 
 salary_agent =  create_agent(
-    model = "google_genai:gemini-2.5-flash-lite",
+    model = llm,
     tools = [search],
     system_prompt=
                   """
@@ -167,7 +174,7 @@ Evaluate salary fit only.
 
 
 sup_agent = create_agent(
-    model = "google_genai:gemini-2.5-flash-lite",
+    model = llm,
     tools = [call_sked_agent, call_exp_matcher, call_salary_matcher],
     system_prompt=
     """
