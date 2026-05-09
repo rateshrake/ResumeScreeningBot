@@ -1,2 +1,22 @@
-pip install -qU ddgs langchain-community
-pip install -qU langchain-google-genaipip install -qU langchain-google-genai
+# requirements.txt
+
+# core agent framework
+langchain
+langchain-community
+langchain-google-genai
+langchain-groq
+
+# llm / search tools
+duckduckgo-search
+wikipedia
+
+# streamlit ui
+streamlit
+
+# document parsing
+pypdf
+mammoth
+python-docx
+
+# config
+python-dotenv
