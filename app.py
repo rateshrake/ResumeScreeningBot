@@ -3,6 +3,7 @@ import streamlit as st
 import io
 from langchain.messages import HumanMessage, AIMessage
 import time
+import re
 
 
 
@@ -303,16 +304,180 @@ with col2:
 
 response = ""
 
+
+
+
+def parse_tool_messages(messages: list) -> dict:
+    """Extract structured data from agent tool messages."""
+    result = {
+        "candidate_name": "",
+        "candidate_title": "",
+        "candidate_location": "",
+        "skill_match_pct": None,
+        "skill_missing": [],
+        "skill_rating": None,
+        "skill_notes": "",
+        "exp_fit_pct": None,
+        "exp_companies": [],
+        "exp_roles": [],
+        "exp_rating": None,
+        "exp_notes": "",
+        "decision": "",
+        "score": None,
+    }
+
+    for m in messages:
+        role = getattr(m, "type", "") or getattr(m, "role", "")
+        content = m.content if hasattr(m, "content") else str(m)
+        if not isinstance(content, str):
+            content = str(content)
+
+        # Parse human message for candidate name / title / location
+        if role == "human":
+            lines = content.strip().splitlines()
+            for line in lines:
+                line = line.strip()
+                if "|" in line and not result["candidate_name"]:
+                    parts = [p.strip() for p in line.split("|")]
+                    result["candidate_name"] = parts[0]
+                    result["candidate_location"] = parts[1] if len(parts) > 1 else ""
+                if "Data Scientist" in line or "Engineer" in line and not result["candidate_title"]:
+                    result["candidate_title"] = line.split("|")[0].strip()
+
+        # Parse skill_agent tool result
+        if "MATCH:" in content:
+            m_match = re.search(r"MATCH:\s*(\d+)%", content)
+            m_missing = re.search(r"MISSING:\s*\[([^\]]*)\]", content)
+            m_rating = re.search(r"RATING:\s*([\d.]+)/10", content)
+            m_notes = re.search(r"NOTES:\s*(.+)", content, re.DOTALL)
+            if m_match:
+                result["skill_match_pct"] = int(m_match.group(1))
+            if m_missing:
+                result["skill_missing"] = [s.strip() for s in m_missing.group(1).split(",") if s.strip()]
+            if m_rating:
+                result["skill_rating"] = float(m_rating.group(1))
+            if m_notes:
+                result["skill_notes"] = m_notes.group(1).strip()
+
+        # Parse exp_matcher tool result
+        if "FIT:" in content:
+            m_fit = re.search(r"FIT:\s*(\d+)%", content)
+            m_companies = re.search(r"COMPANIES:\s*\[([^\]]*)\]", content)
+            m_roles = re.search(r"ROLES:\s*\[([^\]]*)\]", content)
+            m_rating = re.search(r"RATING:\s*([\d.]+)/10", content)
+            m_notes = re.search(r"NOTES:\s*(.+)", content, re.DOTALL)
+            if m_fit:
+                result["exp_fit_pct"] = int(m_fit.group(1))
+            if m_companies:
+                result["exp_companies"] = [s.strip() for s in m_companies.group(1).split(",") if s.strip()]
+            if m_roles:
+                result["exp_roles"] = [s.strip() for s in m_roles.group(1).split(",") if s.strip()]
+            if m_rating:
+                result["exp_rating"] = float(m_rating.group(1))
+            if m_notes:
+                result["exp_notes"] = m_notes.group(1).strip()
+
+        # Parse final AI decision
+        if "APPROVE" in content or "REJECT" in content:
+            if "APPROVE" in content:
+                result["decision"] = "APPROVE"
+            elif "REJECT" in content:
+                result["decision"] = "REJECT"
+            m_score = re.search(r"Score[:\s]*(\d+)/100", content)
+            if m_score:
+                result["score"] = int(m_score.group(1))
+
+    return result
+
+
+def render_analysis_result(messages: list):
+    """Render a clean resume screening result card in Streamlit."""
+    data = parse_tool_messages(messages)
+
+    approved = data["decision"] == "APPROVE"
+    decision_color = "green" if approved else "red"
+    decision_label = "✅ Approved" if approved else "❌ Rejected"
+
+    # ── Header ───────────────────────────────────────────────────────────────
+    col_name, col_badge = st.columns([3, 1])
+    with col_name:
+        st.markdown(f"### {data['candidate_name'] or 'Candidate'}")
+        if data["candidate_title"] or data["candidate_location"]:
+            st.caption(f"{data['candidate_title']}  ·  {data['candidate_location']}")
+    with col_badge:
+        st.markdown(
+            f"<div style='text-align:right; padding-top:8px;'>"
+            f"<span style='background:{'#d4edda' if approved else '#f8d7da'};"
+            f"color:{'#155724' if approved else '#721c24'};"
+            f"padding:6px 14px; border-radius:8px; font-size:14px; font-weight:600;'>"
+            f"{decision_label}</span></div>",
+            unsafe_allow_html=True,
+        )
+
+    st.divider()
+
+    # ── Metric row ───────────────────────────────────────────────────────────
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Skill match", f"{data['skill_match_pct']}%" if data["skill_match_pct"] else "—",
+              f"Rating {data['skill_rating']}/10" if data["skill_rating"] else None)
+    c2.metric("Experience fit", f"{data['exp_fit_pct']}%" if data["exp_fit_pct"] else "—",
+              f"Rating {data['exp_rating']}/10" if data["exp_rating"] else None)
+    c3.metric("Overall score", f"{data['score']} / 100" if data["score"] else "—")
+
+    st.divider()
+
+    # ── Detail cards ─────────────────────────────────────────────────────────
+    col_a, col_b = st.columns(2)
+
+    with col_a:
+        st.markdown("**Skill analysis**")
+        if data["skill_notes"]:
+            st.caption(data["skill_notes"])
+        if data["skill_missing"]:
+            st.markdown("Missing skills:")
+            for skill in data["skill_missing"]:
+                st.markdown(f"- `{skill}`")
+
+    with col_b:
+        st.markdown("**Experience**")
+        if data["exp_notes"]:
+            st.caption(data["exp_notes"])
+        if data["exp_companies"]:
+            st.markdown("Companies: " + ", ".join(f"`{c}`" for c in data["exp_companies"]))
+        if data["exp_roles"]:
+            st.markdown("Roles: " + ", ".join(f"`{r}`" for r in data["exp_roles"]))
+
+
+# ── Usage ─────────────────────────────────────────────────────────────────────
+# In your Streamlit app:
+#
+resume = """
+Sreeram Kalluri | Hyderabad, India
+Data Scientist | 5+ years experience
+Skills: Python, LangChain, TensorFlow, AWS EC2, MLflow, Docker, Kubernetes
+Experience: ZignaAI (Cohere Health) - Senior ML Engineer
+Projects: LangGraph multi-agent systems, production ML pipelines
+"""
+
+job_desc = """
+Senior ML Engineer - Remote (India)
+Requirements: 4+ years Python/ML experience, LangChain preferred
+Must have: AWS, Docker, MLflow
+Location: Hyderabad market rates
+"""
+
+
+
+
 if analyze_clicked:
     if resume.strip() and requirements.strip():
         # Display a loading spinner while the API call runs
         with st.spinner("⏳ Analyzing resume against requirements... Please wait."):
-            response = get_Analysis(resume, requirements)
+            res = get_Analysis(resume, job_desc)
+            render_analysis_result(res["messages"])
     else:
+        with st.spinner("⏳ Analyzing resume against requirements... Please wait."):
+            res = get_Analysis(resume, job_desc)
+            render_analysis_result(res["messages"])
         st.toast("Upload both REQUIREMENTS and RESUME to analyze!", icon="⚠️")
 
-# Display the response outside the button click block if it exists
-if response:
-    st.markdown("---")
-    st.markdown("### 📊 Analysis Result")
-    st.write(response)

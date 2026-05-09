@@ -16,12 +16,9 @@ wikipedia = WikipediaRetriever()
 
 load_dotenv()  
 
-# MODEL = "google_genai:gemini-2.5-flash-lite"
+MODEL = "google_genai:gemini-2.5-flash-lite"
 
-llm = ChatGroq(
-    model="llama-3.3-70b-versatile",
-    temperature=0,
-)
+
 
 
 wikipedia  = WikipediaRetriever()
@@ -40,7 +37,7 @@ def wiki_tool(query :str):
 
 
 sked_agent = create_agent(
-    model= llm,
+    model= MODEL,
     tools=[wiki_tool],
     system_prompt="""
                     You are a resume evaluation assistant focused on skills and education matching.
@@ -62,13 +59,16 @@ sked_agent = create_agent(
 
 
 wexp_agent = create_agent(
-    model=llm,
+    model=MODEL,
     tools=[search],
     system_prompt="""
     You are a resume evaluation assistant focused on work experience matching.
 
-    Use web search only for public market or role-context references when needed.
-    Do not invent experience. Only infer from the resume and job description.
+    CRITICAL INSTRUCTIONS ON TOOL USAGE:
+    - You ONLY have access to the web search tool (duckduckgo_search).
+    - NEVER invent, hallucinate, or call any tool other than your search tool. 
+    - If you do not need to search the web, output your final text response directly.
+    - DO NOT call a tool named 'evaluate_experience_fit'. You must do the evaluation yourself.
 
     Task:
     - Compare years of experience, role alignment, seniority, and domain fit.
@@ -86,7 +86,7 @@ wexp_agent = create_agent(
 
 
 salary_agent =  create_agent(
-    model = llm,
+    model = MODEL,
     tools = [search],
     system_prompt=
                   """
@@ -174,7 +174,7 @@ Evaluate salary fit only.
 
 
 sup_agent = create_agent(
-    model = llm,
+    model = MODEL,
     tools = [call_sked_agent, call_exp_matcher, call_salary_matcher],
     system_prompt=
     """
